@@ -22,6 +22,8 @@ public interface DetectedFaceRepository extends JpaRepository<DetectedFace, UUID
 
     List<DetectedFace> findByPersonClusterIdInAndUserId(Collection<UUID> clusterIds, UUID userId);
 
+    List<DetectedFace> findByUserId(UUID userId);
+
     @Query("SELECT DISTINCT f.mediaFile.id FROM DetectedFace f WHERE f.user.id = :userId AND f.personCluster.id IN :clusterIds")
     List<UUID> findDistinctMediaFileIdsByClusterIds(@Param("userId") UUID userId, @Param("clusterIds") Collection<UUID> clusterIds);
 

@@ -44,6 +44,9 @@ public class PeopleController {
     public record MergePeopleRequest(UUID sourceClusterId, UUID targetClusterId) {
     }
 
+    public record MergeBatchRequest(List<UUID> sourceClusterIds, UUID targetClusterId) {
+    }
+
     public record ReassignFaceRequest(UUID targetClusterId) {
     }
 
@@ -171,6 +174,17 @@ public class PeopleController {
         UUID userId = UUID.fromString(authentication.getName());
         return ResponseEntity.ok(
                 faceGroupingService.mergePersonClusters(userId, body.sourceClusterId(), body.targetClusterId())
+        );
+    }
+
+    @PostMapping("/merge-batch")
+    public ResponseEntity<PersonClusterDto> mergePeopleBatch(
+            Authentication authentication,
+            @RequestBody MergeBatchRequest body
+    ) {
+        UUID userId = UUID.fromString(authentication.getName());
+        return ResponseEntity.ok(
+                faceGroupingService.mergeBatchClusters(userId, body.sourceClusterIds(), body.targetClusterId())
         );
     }
 

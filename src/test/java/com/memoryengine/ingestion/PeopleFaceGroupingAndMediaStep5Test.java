@@ -233,6 +233,103 @@ class PeopleFaceGroupingAndMediaStep5Test {
         assertEquals(splitClusterId, reassigned.personClusterId());
     }
 
+    @Test
+    void mergesBatchDuplicateClustersIntoTarget() {
+        UUID userId = UUID.randomUUID();
+        UUID targetId = UUID.randomUUID();
+        UUID dup1Id = UUID.randomUUID();
+        UUID dup2Id = UUID.randomUUID();
+
+        PersonCluster target = new PersonCluster();
+        setField(target, "id", targetId);
+        target.setDisplayName("Iniyan");
+
+        PersonCluster dup1 = new PersonCluster();
+        setField(dup1, "id", dup1Id);
+        PersonCluster dup2 = new PersonCluster();
+        setField(dup2, "id", dup2Id);
+
+        when(personClusterRepository.findByIdAndUserId(targetId, userId)).thenReturn(Optional.of(target));
+        when(personClusterRepository.findByIdAndUserId(dup1Id, userId)).thenReturn(Optional.of(dup1));
+        when(personClusterRepository.findByIdAndUserId(dup2Id, userId)).thenReturn(Optional.of(dup2));
+        when(detectedFaceRepository.findByPersonClusterIdAndUserIdOrderByQualityScoreDesc(any(), eq(userId)))
+                .thenReturn(List.of());
+        when(personLinkRepository.findByPersonClusterIdAndUserId(any(), eq(userId)))
+                .thenReturn(List.of());
+
+        PersonClusterDto result = faceGroupingService.mergeBatchClusters(userId, List.of(dup1Id, dup2Id, targetId), targetId);
+        assertEquals(targetId, result.id());
+        assertEquals("Iniyan", result.displayName());
+        verify(personClusterRepository).delete(dup1);
+        verify(personClusterRepository).delete(dup2);
+    }
+
+    @Test
+    void autoMergesDuplicatesWhileBlockingCoOccurringFacesInSamePhoto() {
+        UUID userId = UUID.randomUUID();
+        UUID sharedMediaId = UUID.randomUUID();
+        UUID anchorId = UUID.randomUUID();
+        UUID duplicateId = UUID.randomUUID();
+        UUID coOccurId = UUID.randomUUID();
+
+        PersonCluster anchor = new PersonCluster();
+        setField(anchor, "id", anchorId);
+        anchor.setDisplayName("Iniyan");
+        anchor.setConfirmed(true);
+        anchor.setCentroidJson("[1.0, 0.0]");
+
+        PersonCluster duplicate = new PersonCluster();
+        setField(duplicate, "id", duplicateId);
+        duplicate.setConfirmed(false);
+        duplicate.setCentroidJson("[0.95, 0.05]");
+
+        PersonCluster coOccur = new PersonCluster();
+        setField(coOccur, "id", coOccurId);
+        coOccur.setConfirmed(false);
+        coOccur.setCentroidJson("[0.92, 0.08]");
+
+        MediaFile sharedPhoto = new MediaFile();
+        setField(sharedPhoto, "id", sharedMediaId);
+
+        DetectedFace fAnchor = new DetectedFace();
+        setField(fAnchor, "id", UUID.randomUUID());
+        fAnchor.setMediaFile(sharedPhoto);
+        fAnchor.setPersonCluster(anchor);
+        fAnchor.setQualityScore(0.9);
+        fAnchor.setConfidence(0.95);
+        fAnchor.setEmbeddingJson("[1.0, 0.0]");
+
+        DetectedFace fCoOccur = new DetectedFace();
+        setField(fCoOccur, "id", UUID.randomUUID());
+        fCoOccur.setMediaFile(sharedPhoto);
+        fCoOccur.setPersonCluster(coOccur);
+        fCoOccur.setQualityScore(0.88);
+        fCoOccur.setConfidence(0.94);
+        fCoOccur.setEmbeddingJson("[0.92, 0.08]");
+
+        DetectedFace fDup = new DetectedFace();
+        setField(fDup, "id", UUID.randomUUID());
+        fDup.setPersonCluster(duplicate);
+        fDup.setQualityScore(0.85);
+        fDup.setConfidence(0.92);
+        fDup.setEmbeddingJson("[0.95, 0.05]");
+
+        when(personClusterRepository.findByUserIdOrderByConfirmedDescFaceCountDescUpdatedAtDesc(userId))
+                .thenReturn(List.of(anchor, duplicate, coOccur));
+        when(personClusterRepository.findByUserIdAndHiddenFalseOrderByConfirmedDescFaceCountDescUpdatedAtDesc(userId))
+                .thenReturn(List.of(anchor, coOccur));
+        when(detectedFaceRepository.findByUserId(userId)).thenReturn(List.of(fAnchor, fCoOccur, fDup));
+        when(detectedFaceRepository.findByPersonClusterIdAndUserIdOrderByQualityScoreDesc(any(), eq(userId)))
+                .thenReturn(List.of(fAnchor));
+        when(personLinkRepository.findByPersonClusterIdAndUserId(any(), eq(userId)))
+                .thenReturn(List.of());
+
+        List<PersonClusterDto> listed = faceGroupingService.listPeopleClusters(userId, false);
+        assertEquals(2, listed.size());
+        verify(personClusterRepository).delete(duplicate);
+        verify(personClusterRepository, org.mockito.Mockito.never()).delete(coOccur);
+    }
+
     private static MediaFile buildMedia(UUID id, User user, String fileName, String path, String category, String mime, String sha256) {
         MediaFile media = new MediaFile();
         setField(media, "id", id);
